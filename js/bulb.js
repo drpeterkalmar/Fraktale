@@ -1155,9 +1155,9 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
     }
     function reset() { T.mot = T.acc = T.tmp = T.qc = T.h0 = T.h1 = null; B.still = null; B.key = ''; FLOAT = null; B.fence = null; H.ok = false; WARM.k = 0; }
     // Kann die neue Darstellung laufen? (Float-Renderziel + Shader übersetzt); sonst Rückfall auf presentBulb (6.x)
-    // 7.6 je Welt ein eigenes Programm mit festem u_kind (?spez=0 = ein gemeinsames): der Übersetzer wirft die fünf anderen Formeln
+    // 7.6 ein gemeinsames Programm für alle Welten; ?spez=1 = je Welt ein eigenes mit festem u_kind (am M1 kaum schneller, aber bis 29 s Übersetzung beim Weltwechsel): der Übersetzer wirft die fünf anderen Formeln
     // und außerhalb des Mandelbulbs den Taylor-Anker weg – kleinerer Shader, weniger Register, schneller auf jeder GPU
-    const SPEZ = Q.get('spez') !== '0', TAG = Q.get('licht') !== '0' ? 1 : 0, PFS = {};
+    const SPEZ = Q.get('spez') === '1', TAG = Q.get('licht') !== '0' ? 1 : 0, PFS = {};
     const prog = () => progOf(kindOf());
     function progOf(k) {
         if (!SPEZ) return ['bulb7', BULB_FS];

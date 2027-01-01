@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """7.6 – Rechenzeit der 3D-Welten je vollem Bewegungsbild (BULB.bench: beste Qualitätssprosse, mit readPixels abgewartet), fensterlos.
 Unabhängig von Bildtakt und Qualitätsregler (fensterloses Chromium taktet am Mac nur mit 15–19 Bildern/s, Bildraten zählen dort nicht).
-Varianten: alt = Licht und gemeinsames Programm wie 7.5.1 (?licht=0&spez=0), ohne = neu ohne Kachel-Vorlauf (?vorlauf=0), neu.
+Varianten: alt = Licht und gemeinsames Programm wie 7.5.1 (?licht=0), ohne = neu mit eigenem Programm je Welt (?spez=1), neu.
 Aufruf: python3 tests/measure_welten.py [--n=15] [--w=1280] [--h=800] [--runs=2] [--out=ORDNER für Bilder]   (Varianten je Lauf in wechselnder Reihenfolge)"""
 import sys, os, time, json, subprocess, platform
 from playwright.sync_api import sync_playwright
 arg = lambda k, d: type(d)(next((x.split('=')[1] for x in sys.argv if x.startswith(f'--{k}=')), d))
 n, W, H, runs = arg('n', 15), arg('w', 1280), arg('h', 800), arg('runs', 2)
-V = {'alt': 'licht=0&spez=0', 'ohne': 'vorlauf=0', 'neu': 'x=1'}
+V = {'alt': 'licht=0', 'ohne': 'spez=1', 'neu': 'x=1'}
 NAMES = {6: 'Mandelbulb', 8: 'Mandelbox', 9: 'Menger', 16: 'Quaternionen-Julia', 17: 'Kaleidoskop-IFS', 18: 'Apollonian'}
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); res = {}
 import threading, functools, http.server
