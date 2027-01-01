@@ -408,8 +408,8 @@ void main() {
     float fre = pow(1.0 - nv, 5.0);
     vec3 Ld = keyC * nl * sh + skyC * skyF * ao + backC * back * ao * 0.8;
     if (day) {
-        keyC = vec3(3.30, 2.45, 1.58); skyC = vec3(0.21, 0.27, 0.38);
-        ao = 0.06 + 0.94 * ao * sqrt(ao);
+        keyC = vec3(2.90, 2.12, 1.34) * (u_kind == 5 ? 0.62 : 1.0); skyC = vec3(0.21, 0.27, 0.38);
+        ao = 0.04 + 0.96 * ao * ao;
         float a2 = ao, fl = max(dot(n, normalize(-0.55 * u_rt + 0.75 * u_up - 0.45 * u_fw)), 0.0);
         Ld = keyC * nl * sh + skyC * (0.55 + 0.45 * n.y) * ao + vec3(0.26, 0.16, 0.08) * (0.5 - 0.5 * n.y) * a2 + vec3(1.30, 1.06, 0.80) * u_fill * fl * a2;
         occT = mix(0.8, 1.0, occT); crev *= 0.15;
@@ -463,8 +463,8 @@ vec3 shadeV(vec4 A, vec4 B, vec4 C) {
     // Tageslicht: Palette als gedämpfte Gesteinsfarbe (volle Sättigung wirkte selbstleuchtend)
     if (u_tag == 1 && u_style < 2) {
         float l = dot(pal, vec3(0.3, 0.59, 0.11));
-        vec3 tint = pal / max(l, 0.02) * (0.09 + 0.40 * sqrt(l));
-        alb = mix(vec3(0.56, 0.44, 0.31) * (0.72 + 0.5 * sqrt(l)), min(tint, vec3(0.62)), u_style == 1 ? 0.25 : 0.72);
+        vec3 tint = mix(vec3(l), pal, 1.15) / max(l, 0.02) * (0.09 + 0.40 * sqrt(l));
+        alb = mix(vec3(0.56, 0.44, 0.31) * (0.72 + 0.5 * sqrt(l)), min(tint, vec3(0.62)), u_style == 1 ? 0.30 : 0.88);
     }
     vec3 col = alb * A.rgb + B.rgb + pal * keyTint() * B.a + lin(palette(idx * u_density + 0.5 + u_cycle)) * C.r * 1.4
              + lin(palette(0.15 + u_cycle)) * C.g * 0.9;
@@ -1164,28 +1164,34 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
     }
     // Dunst nach der wirklichen Blicktiefe: 15 Strahlen über das Bild (f64); Beginn nahe dem vorderen Fünftel, Maß nach dem hinteren.
     // Sprung (Link, Sehenswürdigkeit, Welt): alle sofort; Bewegung: ein Strahl je Bild, ~1,2 s geglättet – kein Pumpen im Flug
-    const HZ = { key: '', v: null, r: [], i: 0, pos: null, sk: '' };
+    const HZ = { key: '', v: null, r: [], l: [], i: 0, pos: null, sk: '' };
     const HZR = [[0, 0], [-0.6, 0.3], [0.6, -0.3], [-0.3, -0.6], [0.3, 0.6], [-0.9, -0.2], [0.9, 0.2], [0, 0.85], [0, -0.85], [-0.75, 0.75], [0.75, -0.75], [-0.75, -0.75], [0.75, 0.75], [-0.3, 0.1], [0.3, -0.1]];
     function haze(dt) {
         const key = [B.pos[0], B.pos[1], B.pos[2], B.yaw, B.pitch].join(), sk = [kindOf(), B.boxS, B.ap, kindOf() === 4 ? B.kp.join() : '', B.julia, B.power0].join();
         if (HZ.v && key === HZ.key && sk === HZ.sk) return HZ.v;
         const P = params(), cb = camBasis(), tf = Math.tan(B.fov / 2), far = [6, 30, 8, 8, 12, 16][P.kind] + (P.kind === 5 ? 0 : V.len(B.pos));
-        const ray = (i) => { const h = marchJS(B.pos, V.norm(V.add(cb.fw, V.add(V.mul(cb.rt, HZR[i][0] * tf), V.mul(cb.up, HZR[i][1] * tf)))), P, 0.004, far); HZ.r[i] = h.hit ? h.t : -1; };
+        const ray = (i) => { const h = marchJS(B.pos, V.norm(V.add(cb.fw, V.add(V.mul(cb.rt, HZR[i][0] * tf), V.mul(cb.up, HZR[i][1] * tf)))), P, 0.004, far); HZ.r[i] = h.hit ? h.t : -1;
+            // kommt an dieser Stelle Sonne an? (regelt das Fülllicht: Tunnel und Gänge wären sonst dunkel)
+            HZ.l[i] = 0;
+            if (h.hit && P.kind !== 5) { const n = nrmAt(h.p), L = V.norm(LICHTW[P.kind].slice(0, 3)); if (V.dot(n, L) > 0.1) HZ.l[i] = marchJS(V.add(h.p, V.mul(n, h.t * 0.012)), L, P, 0.004, 0.8 * far).hit ? 0 : 1; } };
         const jump = !HZ.v || sk !== HZ.sk || V.len(V.sub(B.pos, HZ.pos)) > 1.5 * B.dSurf + 1e-12;
         if (jump) for (let i = 0; i < HZR.length; i++) ray(i); else { HZ.i = (HZ.i + 1) % HZR.length; ray(HZ.i); }
         HZ.key = key; HZ.sk = sk; HZ.pos = B.pos.slice();
         const t = HZ.r.filter(x => x > 0).sort((x, y) => x - y);
-        let w = HZ.v || [B.dSurf * 4, B.dSurf * 0.7];
+        const f0 = LICHTW[P.kind][3];
+        let w = HZ.v ? HZ.v.slice() : [B.dSurf * 4, B.dSurf * 0.7, f0];
         if (t.length > 3) {
             const lo = 0.9 * t[Math.floor(t.length * 0.2)], hi = t[Math.floor((t.length - 1) * 0.8)];
-            w = [(P.kind === 0 || P.kind === 5 ? 6.5 : 4.2) * Math.max(hi - lo, 0.5 * hi), lo];
+            w = [[6.5, 5, 6, 8, 8, 6.5][P.kind] * Math.max(hi - lo, 0.5 * hi), lo, 0];
+            const lit = HZ.l.reduce((x, y) => x + y, 0) / t.length;
+            w[2] = P.kind === 5 ? f0 : f0 + (1.5 - f0) * Math.max(0, 1 - 4 * lit);
         }
         const k = jump ? 1 : 1 - Math.exp(-Math.min(dt || 0.016, 0.1) / 1.2);
-        HZ.v = jump ? w : [0, 1].map(i => Math.exp(Math.log(HZ.v[i]) + (Math.log(Math.max(w[i], 1e-12)) - Math.log(HZ.v[i])) * k));
+        HZ.v = jump ? w : [0, 1, 2].map(i => Math.exp(Math.log(HZ.v[i]) + (Math.log(Math.max(w[i], 1e-12)) - Math.log(HZ.v[i])) * k));
         return HZ.v;
     }
     // Sonnenstand und Fülllicht je Welt: aus 96 Richtungen die mit dem meisten Streiflicht in den Sehenswürdigkeiten
-    const LICHTW = [[-0.814, 0.343, 0.47, 0.45], [-0.664, 0.343, -0.664, 0.35], [-0.47, 0.343, -0.814, 0.6], [0.732, 0.682, 0, 0.2], [0.907, 0.343, -0.243, 0.2], [0.939, 0.343, 0, 0.15]];
+    const LICHTW = [[-0.814, 0.343, 0.47, 0.45], [-0.664, 0.343, -0.664, 0.55], [-0.47, 0.343, -0.814, 0.6], [0.732, 0.682, 0, 0.2], [0.907, 0.343, -0.243, 0.2], [0.939, 0.343, 0, 0.15]];
     function ready() {
         if (B.ok === false) return false;
         const g = gl();
@@ -1223,7 +1229,7 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
         g.uniform1f(L.u_power, B.power);
         if (L.u_kind) g.uniform1i(L.u_kind, kindOf());
         g.uniform1i(L.u_tag, TAG); { const h = HZ.v || haze(); g.uniform2f(L.u_hz, h[0], h[1]); }
-        { const s = LICHTW[kindOf()], l = Math.hypot(s[0], s[1], s[2]); g.uniform3f(L.u_sun, s[0] / l, s[1] / l, s[2] / l); g.uniform1f(L.u_fill, s[3]); }
+        { const s = LICHTW[kindOf()], l = Math.hypot(s[0], s[1], s[2]); g.uniform3f(L.u_sun, s[0] / l, s[1] / l, s[2] / l); g.uniform1f(L.u_fill, HZ.v[2]); }
         g.uniform1f(L.u_boxS, B.boxS);
         // (7.1.8: die scharfe Bewegung rechnet dieselbe Oberfläche wie das Ruhebild – gleiche Iterationen, Epsilon nach Stufe)
         const full = o.still || (o.lv && o.lv.full);
@@ -2365,6 +2371,19 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
         B, G, V, update, present, redraw, bench, startFly, flyUpdate, flySteer, flyStopped, canFly, stateString, applyState, applyLegacy, tourTo, capTile,
         goHome, keyOrbit, keyZoom,
         capK: () => Math.max(8, tier().K),
+        // 7.6 Messung: Rechenzeit eines vollen Bewegungsbilds (beste Sprosse) in ms – n Bilder, mit readPixels abgewartet (unabhängig
+        // von Bildtakt und Regler); js = Prozessorzeit der Blicktiefen-Messung je Bild
+        bench(n, w, h) {
+            if (ready() !== true) return null;
+            const g = gl(), tr = tier(), q = ensure('acc', w, h), px = new Float32Array(4), lk = look(), out = [];
+            const one = () => { const t = performance.now(); drawMarch(q, w, h, { W: w, H: h, still: false, lv: ladder(tr)[0], stride: 1, off: [0, 0], jit: [0, 0], k: 0 }, lk, null);
+                g.bindFramebuffer(g.FRAMEBUFFER, q.fbo); g.readPixels(0, 0, 1, 1, g.RGBA, g.FLOAT, px); g.bindFramebuffer(g.FRAMEBUFFER, null); return performance.now() - t; };
+            one(); for (let i = 0; i < n; i++) out.push(one());
+            out.sort((x, y) => x - y);
+            const t0 = performance.now(); for (let i = 0; i < 60; i++) { HZ.key = ''; if (TAG) haze(0.016); }
+            invalidate();
+            return { ms: +out[n >> 1].toFixed(2), min: +out[0].toFixed(2), js: +((performance.now() - t0) / 60).toFixed(3) };
+        },
         hold(v) { B.hold = !!v; }, flyMode, setFlyMode, flyDbg: () => F.du && { free: F.du.free.map(r => r && [+r.f.toPrecision(3), r.hit, +r.voidK.toFixed(2), +(r.sc || 0).toPrecision(3)]), tgt: F.du.tgt, fw: camBasis(true).fw, L: F.du.L, med: F.du.med, ahead: F.du.ahead, voids: F.du.st.voids || 0, dead: F.du.st.dead, sp: ctx.FLY.sp, spK: F.spK, d: deJS(B.pos, params()), pos: B.pos }, flyStat: () => { const st0 = F.mode === 'durch' && F.du ? F.du.st : F.st; if (st0 && st0.gAge) glideEnd(st0); return F.mode === 'durch' && F.du ? Object.assign({ mode: 'durch', glide: F.du.glide, L: F.du.L, trail: F.du.trail.length }, F.du.st) : Object.assign({ mode: 'tauch', glide: !!F.glideT }, F.st || {}); }, mem: () => Object.values(T).reduce((m, x) => m + (x ? x.w * x.h * 8 * x.tex.length : 0), 0), paceLog: () => PACE.log, taau: () => ({ on: SCHARF && taauReady(), ok: H.ok, seeds: H.seeds || 0, band: H.band ? H.band.n : 0, fail: H.fail, taau: TAAU, idx: PACE.idx, nInt: B.nInt || 0 }), flyInfo: () => ({ T: F.T, Tg: F.Tg, glide: F.glide, trail: F.trail.length, revStuck: F.revStuck || 0, simT: F.simT || 0, spK: F.spK === undefined ? 1 : F.spK }), moving, home, invalidate, reset, ready, pick, camBasis, rayAt, pivotNow, flyToPoint, setPos, orbit,
         params, iterFor, minDist, zoomToward,
         info: () => Object.assign({ ok: B.ok, why: B.why, zoom: B.zoom, dSurf: B.dSurf, iter: iterFor(B.zoom), limit: B.limit, anchor: !!ANC && B.zoom >= 60,
