@@ -1238,6 +1238,7 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
     }
     // Sonnenstand und Fülllicht je Welt: aus 96 Richtungen die mit dem meisten Streiflicht in den Sehenswürdigkeiten
     const LICHTW = [[-0.814, 0.343, 0.47, 0.45], [-0.664, 0.343, -0.664, 0.55], [-0.47, 0.343, -0.814, 0.4], [0.732, 0.682, 0, 0.2], [0.907, 0.343, -0.243, 0.03], [0.939, 0.343, 0, 0.15]];
+    { const s = (Q.get('sonne') || '').split(',').map(Number); if (s.length === 4 && s.every(Number.isFinite) && Math.hypot(s[0], s[1], s[2]) > 0.1) LICHTW.forEach((_, i) => { LICHTW[i] = s; }); }      // ?sonne=x,y,z,Fülllicht (Abstimmung)
     function ready() {
         if (B.ok === false) return false;
         const g = gl();
