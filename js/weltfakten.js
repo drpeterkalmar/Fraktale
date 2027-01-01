@@ -112,11 +112,11 @@ const CARDS = {
         src: ['Wikipedia: Mandelbox'],
         de: { f: 'Kastenfaltung, Kugelfaltung, × Skalierung + c – wiederholt', who: 'Tom Lowe, 2010.',
               nums: ['bekannteste Skalierungen: 2 und −1,5 (Regler −3 … 3)', 'entsteht nur aus Spiegeln, Umstülpen und Strecken des Raums'],
-              see: 'Türme, Säle, Gitter, Monde. Lohnend: Türme, Mondlandschaft, Korridor. Flug: ✈ Durchflug an Kanten und durch Hohlräume.',
+              see: 'Türme, Säle, Gitter, Monde. Lohnend: Türme, Mondlandschaft, Schlucht. Flug: ✈ Durchflug an Kanten und durch Hohlräume.',
               fun: 'Entdeckt 2010 von einem Liebhaber im Forum fractalforums.com – neue Fraktale findet nicht nur die Wissenschaft.' },
         en: { f: 'box fold, sphere fold, × scale + c – repeated', who: 'Tom Lowe, 2010.',
               nums: ['best-known scales: 2 and −1.5 (slider −3 … 3)', 'made only of mirroring, inverting and stretching space'],
-              see: 'Towers, halls, grids, moons. Worth a visit: Towers, Moonscape, Corridor. Flight: ✈ fly-through along edges and through cavities.',
+              see: 'Towers, halls, grids, moons. Worth a visit: Towers, Moonscape, Canyon. Flight: ✈ fly-through along edges and through cavities.',
               fun: 'Discovered in 2010 by an enthusiast on fractalforums.com – new fractals are not only found by scientists.' }
     },
     // Menger-Schwamm – Wikipedia „Menger sponge“ (Karl Menger 1926, Dimension ln 20/ln 3 ≈ 2,727, Volumen 0, Oberfläche ∞,

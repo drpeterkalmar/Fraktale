@@ -186,6 +186,15 @@ Ordner herunterladen, `start_fractal.bat` (Windows) doppelklicken oder `python3 
 
 ## 📜 Änderungen
 
+**Version 7.6.0** – Tageslicht in den 3D-Welten (Peter: „die anderen Welten verbessern damit sie auch so gut aussehen und so flüssig laufen“)
+- Mandelbulb, Mandelbox, Menger, Quaternionen-Julia, Kaleidoskop-IFS: Sonne fest im Raum (Stand je Welt gesucht) mit weichen Schatten über die
+  ganze Szene; Apollonian behält Licht vom Betrachter. Himmel statt Lichthof, Dunst nach gemessener Blicktiefe, gedämpfte Gesteinsfarben.
+  Fülllicht steigt, wo keine Sonne hinkommt. „Außen: Schwarz“ bleibt schwarz. `?licht=0` = Darstellung bis 7.5.
+- Kachel-Vorlauf: je 8×8 Pixel tastet ein Strahl den leeren Raum vor (`?vorlauf=0` = aus). Gemessen am Apple M1 (1280×800, volles
+  Bewegungsbild): rund 11 % weniger Rechenzeit, Apollonian 16–19 %, Menger innen 15–33 % (`tests/measure_welten.py`).
+- Sehenswürdigkeit „Korridor“ der Mandelbox (0,7 s je Bild, verrauscht) durch „Schlucht“ ersetzt.
+- Prüfung des Flugs ohne Fenster: `tests/flug_welten.py`.
+
 **Version 7.5.1** – Zufallsstart an einer Sehenswürdigkeit (Peter: „Flug random Startpunkt bei Reload soll immer bei einem Landmark der aktuellen Welt starten“)
 - Start und Neuladen würfeln weiter Welt, Farben und Flug-Art, der Startpunkt ist aber immer eine der kuratierten Sehenswürdigkeiten dieser Welt (dieselben wie unter Orte ▶/✈), samt deren Welt-Parametern (Julia-c, Exponent, Variante, 3D-Kamera). Bisher: Startansicht, Sehenswürdigkeit oder Kundschafter-Fund.
 - Die Rand-Zentrierung (7.4.2) bleibt: liegt die Bildmitte der Sehenswürdigkeit in der Menge, rückt der nächste Rand in die Mitte (Zoom bleibt), damit der Flug nicht ins Schwarze taucht.

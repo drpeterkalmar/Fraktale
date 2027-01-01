@@ -13,7 +13,7 @@
 (function () {
 'use strict';
 
-const APP_VERSION = '7.5.1';
+const APP_VERSION = '7.6.0';
 const HP = self.FKHP, PAL = self.FKPalettes;
 const Q = new URLSearchParams(location.search);
 const V = '?v=' + APP_VERSION;                 // Cache-Busting für Worker (automatisch mit APP_VERSION)
@@ -131,7 +131,7 @@ const SIGHTS = {
          { k: 'bulb_four', cx: '0', cy: '0', zoom: 1, b: '0.157807833838,0.931963437437,0.987868761137,3.3,-0.75;4' }],
     8: [{ k: 'box_tower', cx: '0', cy: '0', zoom: 1, b: '-5.84781587868,-3.22918047169,-6.27719847608,0.75,0.36;2' },
          { k: 'box_moon', cx: '0', cy: '0', zoom: 1, b: '-2.4001594525,-2.09623518248,-1.90464928854,0.9,0.6;-1.5' },
-         { k: 'box_corridor', cx: '0', cy: '0', zoom: 1, b: '0,0,-1.299375,0,0;-1.5' }],
+         { k: 'box_corridor', cx: '0', cy: '0', zoom: 1, b: '-1.53157,2.10269,-1.44383,6.17873,-0.3341;-1.5' }],
     9: [{ k: 'men_cube', cx: '0', cy: '0', zoom: 1, b: '-2.93454033185,-1.62046147307,-3.15001232618,0.75,0.36;8' },
          { k: 'men_wall', cx: '0', cy: '0', zoom: 1, b: '-1.39231280834,-1.80165189215,0.324831499809,1.8,0.9;8' },
          { k: 'men_view', cx: '0', cy: '0', zoom: 1, b: '0,0,-0.966000000002,0,0;8' },
