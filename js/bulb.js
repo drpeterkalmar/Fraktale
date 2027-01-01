@@ -77,6 +77,8 @@ uniform float u_dr1;        // Ableitung nach dem ersten Schritt in P0 (skalar w
 uniform int u_kind;         // 7.0 Etappe 7: 0 Mandelbulb, 1 Mandelbox, 2 Menger-Schwamm; 7.1: 3 Quaternionen-Julia, 4 Kaleidoskop-IFS, 5 Apollonian
 uniform float u_boxS;       // Mandelbox: Skalierung
 uniform int u_tag;          // 7.6 Tageslicht: 1 = Sonne fest im Raum, Himmel, Dunst; 0 = Licht bis 7.5 (?licht=0)
+uniform highp sampler2D u_pre;   // 7.6 Vorlauf: je 8×8 Pixel der Weg, der für alle ihre Strahlen sicher leer ist
+uniform int u_usePre;
 uniform vec2 u_hz;          // 7.6 Dunst: Maß (Entfernung, in der er deutlich wird) und Beginn
 uniform vec4 u_qc;          // 7.1 Quaternionen-Julia: c (4D)
 uniform vec4 u_kp;          // 7.1 Kaleidoskop-IFS: Skalierung, Winkel 1, Winkel 2, –; Apollonian: x = Inversionsstärke
@@ -350,6 +352,7 @@ void main() {
     if (disc > 0.0) { float sq = sqrt(disc); t0 = max(0.0, -b - sq); t1 = -b + sq; }
     bool hit = false;
     float t = t0, qmin = 1e9, d = 1e9;
+    if (u_usePre == 1) t = max(t, texelFetch(u_pre, ivec2(gl_FragCoord.xy) >> 3, 0).r);
     int i = 0;
     if (t1 > 0.0) {
         for (i = 0; i < 2048; i++) {
@@ -408,7 +411,8 @@ void main() {
     float fre = pow(1.0 - nv, 5.0);
     vec3 Ld = keyC * nl * sh + skyC * skyF * ao + backC * back * ao * 0.8;
     if (day) {
-        keyC = vec3(2.90, 2.12, 1.34) * (u_kind == 5 ? 0.62 : 1.0); skyC = vec3(0.21, 0.27, 0.38);
+        keyC = vec3(2.90, 2.12, 1.34) * (u_kind == 5 ? 0.62 : u_kind == 3 || u_kind == 4 ? 0.8 : 1.0);
+        skyC = vec3(0.21, 0.27, 0.38) * (u_kind == 3 || u_kind == 4 ? 0.65 : 1.0);
         ao = 0.04 + 0.96 * ao * ao;
         float a2 = ao, fl = max(dot(n, normalize(-0.55 * u_rt + 0.75 * u_up - 0.45 * u_fw)), 0.0);
         Ld = keyC * nl * sh + skyC * (0.55 + 0.45 * n.y) * ao + vec3(0.26, 0.16, 0.08) * (0.5 - 0.5 * n.y) * a2 + vec3(1.30, 1.06, 0.80) * u_fill * fl * a2;
@@ -1138,7 +1142,7 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
         if (!ok) { tex.forEach(x => g.deleteTexture(x)); g.deleteFramebuffer(fbo); return null; }
         return { w, h, tex, fbo };
     }
-    function freeTarget(x) { if (!x || R.lost) return; const g = gl(); x.tex.forEach(t => g.deleteTexture(t)); g.deleteFramebuffer(x.fbo); }
+    function freeTarget(x) { if (!x || R.lost) return; if (x.pre) { freeTarget(x.pre); x.pre = null; } const g = gl(); x.tex.forEach(t => g.deleteTexture(t)); g.deleteFramebuffer(x.fbo); }
     function ensure(name, w, h, n) {
         const x = T[name];
         if (x && x.w === w && x.h === h) return x;
@@ -1162,6 +1166,30 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
         }
         return ['bulb7k' + k, PFS[k]];
     }
+    // 7.6 Vorlauf (?vorlauf=0 = aus): ein Strahl je 8×8-Kachel tastet sich als Kegel voran, der alle Strahlen der Kachel einschließt,
+    // und hält, bevor eine Fläche den Kegel berühren kann. Die Pixel starten dort statt an der Kamera – gleiches Bild, weniger Schritte
+    const VOR = TAG && Q.get('vorlauf') !== '0', VFS = {};
+    const PRE_MAIN = `void main() {
+    vec2 px = (floor(gl_FragCoord.xy) * 8.0 + 3.5) * u_stride + 0.5 + u_off + u_vp.xy;
+    float mn = min(u_vp.z, u_vp.w);
+    vec2 uv = (px - 0.5 * u_vp.zw) / (0.5 * mn);
+    vec3 rd = normalize(u_fw + (uv.x * u_rt + uv.y * u_up) * u_tanF);
+    float k = (2.0 * u_tanF / mn) * (5.66 * u_stride + 1.5) * 1.1;
+    float ol = length(u_ro), t = max(0.0, ol - u_bound), tE = ol + u_bound;
+    for (int i = 0; i < 128; i++) {
+        float s = (deQ(rd * t) * u_stepK - k * t) / (1.0 + k);
+        if (s < 0.25 * k * t || s <= 0.0) break;
+        t += s;
+        if (t > tE) break;
+    }
+    o0 = vec4(t * 0.9995, 0.0, 0.0, 0.0); o1 = vec4(0.0); o2 = vec4(0.0);
+}
+`;
+    function preProg() {
+        const [k, s] = prog();
+        if (!VFS[k]) VFS[k] = s.slice(0, s.lastIndexOf('void main() {')) + PRE_MAIN;
+        return [k + 'v', VFS[k]];
+    }
     // Dunst nach der wirklichen Blicktiefe: 15 Strahlen über das Bild (f64); Beginn nahe dem vorderen Fünftel, Maß nach dem hinteren.
     // Sprung (Link, Sehenswürdigkeit, Welt): alle sofort; Bewegung: ein Strahl je Bild, ~1,2 s geglättet – kein Pumpen im Flug
     const HZ = { key: '', v: null, r: [], l: [], i: 0, pos: null, sk: '' };
@@ -1182,16 +1210,17 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
         let w = HZ.v ? HZ.v.slice() : [B.dSurf * 4, B.dSurf * 0.7, f0];
         if (t.length > 3) {
             const lo = 0.9 * t[Math.floor(t.length * 0.2)], hi = t[Math.floor((t.length - 1) * 0.8)];
-            w = [[6.5, 5, 6, 8, 8, 6.5][P.kind] * Math.max(hi - lo, 0.5 * hi), lo, 0];
+            w = [[11, 5, 7, 8, 10, 6.5][P.kind] * Math.max(hi - lo, 0.5 * hi), lo, 0];
             const lit = HZ.l.reduce((x, y) => x + y, 0) / t.length;
-            w[2] = P.kind === 5 ? f0 : f0 + (1.5 - f0) * Math.max(0, 1 - 4 * lit);
+            // (nur in der Mandelbox voll: bei frei stehenden Körpern und im Menger nahm es den Schatten die Form)
+            w[2] = P.kind === 5 ? f0 : f0 + (P.kind === 1 ? 1.5 - f0 : 0.15) * Math.max(0, 1 - 4 * lit);
         }
         const k = jump ? 1 : 1 - Math.exp(-Math.min(dt || 0.016, 0.1) / 1.2);
         HZ.v = jump ? w : [0, 1, 2].map(i => Math.exp(Math.log(HZ.v[i]) + (Math.log(Math.max(w[i], 1e-12)) - Math.log(HZ.v[i])) * k));
         return HZ.v;
     }
     // Sonnenstand und Fülllicht je Welt: aus 96 Richtungen die mit dem meisten Streiflicht in den Sehenswürdigkeiten
-    const LICHTW = [[-0.814, 0.343, 0.47, 0.45], [-0.664, 0.343, -0.664, 0.55], [-0.47, 0.343, -0.814, 0.6], [0.732, 0.682, 0, 0.2], [0.907, 0.343, -0.243, 0.2], [0.939, 0.343, 0, 0.15]];
+    const LICHTW = [[-0.814, 0.343, 0.47, 0.45], [-0.664, 0.343, -0.664, 0.55], [-0.47, 0.343, -0.814, 0.4], [0.732, 0.682, 0, 0.2], [0.907, 0.343, -0.243, 0.1], [0.939, 0.343, 0, 0.15]];
     function ready() {
         if (B.ok === false) return false;
         const g = gl();
@@ -1228,7 +1257,7 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
         g.uniform1f(L.u_tanF, Math.tan(B.fov / 2));
         g.uniform1f(L.u_power, B.power);
         if (L.u_kind) g.uniform1i(L.u_kind, kindOf());
-        g.uniform1i(L.u_tag, TAG); { const h = HZ.v || haze(); g.uniform2f(L.u_hz, h[0], h[1]); }
+        g.uniform1i(L.u_tag, TAG); { const h = haze(); g.uniform2f(L.u_hz, h[0], h[1]); }     // (gleiche Kamera: gemerkter Wert; nach einem Sprung sofort neu)
         { const s = LICHTW[kindOf()], l = Math.hypot(s[0], s[1], s[2]); g.uniform3f(L.u_sun, s[0] / l, s[1] / l, s[2] / l); g.uniform1f(L.u_fill, HZ.v[2]); }
         g.uniform1f(L.u_boxS, B.boxS);
         // (7.1.8: die scharfe Bewegung rechnet dieselbe Oberfläche wie das Ruhebild – gleiche Iterationen, Epsilon nach Stufe)
@@ -1298,13 +1327,31 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
     function lensSample(k) { const a = 2 * Math.PI * halton(k + 1, 3), r = Math.sqrt(halton(k + 1, 2)); return [r * Math.cos(a), r * Math.sin(a)]; }
     function drawMarch(fb, w, h, o, lk, scissor) {
         const g = gl(), pr = R.program(...prog());
+        let pre = null;
+        if (VOR && !(o.still && S.bulbDof > 0)) {
+            let ok = false;
+            try { ok = R.programReady(...preProg()); } catch (e) { ok = false; }
+            if (ok && !fb.pre) fb.pre = target(Math.ceil(fb.w / 8), Math.ceil(fb.h / 8), 1);
+            if (ok && fb.pre) {
+                const pv = R.program(...preProg()), pw = Math.ceil(w / 8), ph = Math.ceil(h / 8);
+                pre = fb.pre;
+                g.useProgram(pv.p); g.bindFramebuffer(g.FRAMEBUFFER, pre.fbo); g.viewport(0, 0, pw, ph);
+                if (scissor) { const y0 = Math.floor(scissor[1] / 8), x0 = Math.floor(scissor[0] / 8); g.enable(g.SCISSOR_TEST); g.scissor(x0, y0, Math.ceil((scissor[0] + scissor[2]) / 8) - x0, Math.ceil((scissor[1] + scissor[3]) / 8) - y0); }
+                setMarch(pv.loc, o, lk);
+                g.drawArrays(g.TRIANGLES, 0, 3);
+                if (scissor) g.disable(g.SCISSOR_TEST);
+            }
+        }
         g.useProgram(pr.p);
         g.bindFramebuffer(g.FRAMEBUFFER, fb.fbo);
         g.viewport(0, 0, w, h);
         if (scissor) { g.enable(g.SCISSOR_TEST); g.scissor(scissor[0], scissor[1], scissor[2], scissor[3]); }
         setMarch(pr.loc, o, lk);
+        g.uniform1i(pr.loc.u_usePre, pre ? 1 : 0);
+        g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, pre ? pre.tex[0] : null); g.uniform1i(pr.loc.u_pre, 0);
         g.drawArrays(g.TRIANGLES, 0, 3);
         if (scissor) g.disable(g.SCISSOR_TEST);
+        g.bindTexture(g.TEXTURE_2D, null);
         g.bindFramebuffer(g.FRAMEBUFFER, null);
         R.submitted = (R.submitted || 0) + 1;
     }
@@ -2311,7 +2358,7 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
         setHome();
         B.pos = c.pos; B.yaw = c.yaw; B.pitch = c.pitch; B.power0 = B.power = c.power; B.boxS = c.boxS; B.julia = c.julia; B.jc = c.jc;
         B.qc = c.qc; B.qc0 = null; B.kp = c.kp; B.ap = c.ap;
-        B.anim = null; B.inertia = null; ctx.camDirty = true; invalidate(); updateZoom();
+        B.anim = null; B.inertia = null; HZ.v = null; ctx.camDirty = true; invalidate(); updateZoom();
         return true;
     }
     // Links bis 6.9 (m=6, x/y = Drehung, z = Abstand): Blick auf den Ursprung aus dieser Richtung
@@ -2384,6 +2431,7 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
             invalidate();
             return { ms: +out[n >> 1].toFixed(2), min: +out[0].toFixed(2), js: +((performance.now() - t0) / 60).toFixed(3) };
         },
+        hazeInfo: () => ({ v: HZ.v, n: HZ.r.filter(x => x > 0).length, t: HZ.r.filter(x => x > 0).map(x => +x.toPrecision(3)), lit: HZ.l.reduce((x, y) => x + y, 0), d: B.dSurf }),
         hold(v) { B.hold = !!v; }, flyMode, setFlyMode, flyDbg: () => F.du && { free: F.du.free.map(r => r && [+r.f.toPrecision(3), r.hit, +r.voidK.toFixed(2), +(r.sc || 0).toPrecision(3)]), tgt: F.du.tgt, fw: camBasis(true).fw, L: F.du.L, med: F.du.med, ahead: F.du.ahead, voids: F.du.st.voids || 0, dead: F.du.st.dead, sp: ctx.FLY.sp, spK: F.spK, d: deJS(B.pos, params()), pos: B.pos }, flyStat: () => { const st0 = F.mode === 'durch' && F.du ? F.du.st : F.st; if (st0 && st0.gAge) glideEnd(st0); return F.mode === 'durch' && F.du ? Object.assign({ mode: 'durch', glide: F.du.glide, L: F.du.L, trail: F.du.trail.length }, F.du.st) : Object.assign({ mode: 'tauch', glide: !!F.glideT }, F.st || {}); }, mem: () => Object.values(T).reduce((m, x) => m + (x ? x.w * x.h * 8 * x.tex.length : 0), 0), paceLog: () => PACE.log, taau: () => ({ on: SCHARF && taauReady(), ok: H.ok, seeds: H.seeds || 0, band: H.band ? H.band.n : 0, fail: H.fail, taau: TAAU, idx: PACE.idx, nInt: B.nInt || 0 }), flyInfo: () => ({ T: F.T, Tg: F.Tg, glide: F.glide, trail: F.trail.length, revStuck: F.revStuck || 0, simT: F.simT || 0, spK: F.spK === undefined ? 1 : F.spK }), moving, home, invalidate, reset, ready, pick, camBasis, rayAt, pivotNow, flyToPoint, setPos, orbit,
         params, iterFor, minDist, zoomToward,
         info: () => Object.assign({ ok: B.ok, why: B.why, zoom: B.zoom, dSurf: B.dSurf, iter: iterFor(B.zoom), limit: B.limit, anchor: !!ANC && B.zoom >= 60,
