@@ -186,6 +186,9 @@ Ordner herunterladen, `start_fractal.bat` (Windows) doppelklicken oder `python3 
 
 ## 📜 Änderungen
 
+**Version 7.6.1** – Mandelbulb heller: die Sonne steht dort beim Anspringen einer Ansicht schräg vor dem Motiv und bleibt dann im Raum stehen
+(vorher lag die Startansicht fast ganz im Schatten). Vergleich: `tests/bild_licht.py`, Abstimmung `?sonnerel=vorn,rechts,oben,Fülllicht`.
+
 **Version 7.6.0** – Tageslicht in den 3D-Welten (Peter: „die anderen Welten verbessern damit sie auch so gut aussehen und so flüssig laufen“)
 - Mandelbulb, Mandelbox, Menger, Quaternionen-Julia, Kaleidoskop-IFS: Sonne fest im Raum (Stand je Welt gesucht) mit weichen Schatten über die
   ganze Szene; Apollonian behält Licht vom Betrachter. Himmel statt Lichthof, Dunst nach gemessener Blicktiefe, gedämpfte Gesteinsfarben.

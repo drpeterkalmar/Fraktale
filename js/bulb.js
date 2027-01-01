@@ -1241,7 +1241,7 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
     { const s = (Q.get('sonne') || '').split(',').map(Number); if (s.length === 4 && s.every(Number.isFinite) && Math.hypot(s[0], s[1], s[2]) > 0.1) LICHTW.forEach((_, i) => { LICHTW[i] = s; }); }      // ?sonne=x,y,z,Fülllicht (Abstimmung)
     // Mandelbulb: ein fester Stand ließ je nach Seite ganze Ansichten im Dunkeln. Die Sonne steht dort beim Anspringen einer Ansicht
     // schräg vor dem Motiv (vorn, rechts, oben – bezogen auf diese Kamera) und bleibt dann im Raum stehen (Flug, Drehen)
-    const SREL = (() => { const s = (Q.get('sonnerel') || '').split(',').map(Number); return s.length === 4 && s.every(Number.isFinite) ? s : [0.6, -0.65, 0.5, 0.6]; })();
+    const SREL = (() => { const s = (Q.get('sonnerel') || '').split(',').map(Number); return s.length === 4 && s.every(Number.isFinite) ? s : [0.6, 0.65, 0.5, 0.6]; })();
     const sunHere = () => { B.sunCam = [B.yaw, B.pitch]; HZ.v = null; };
     function lichtOf(k) {
         if (k !== 0 || !B.sunCam || Q.get('sonne')) return LICHTW[k];
