@@ -1215,8 +1215,10 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
             const lo = 0.9 * t[Math.floor(t.length * 0.2)], hi = t[Math.floor((t.length - 1) * 0.8)];
             w = [[11, 8, 7, 8, 10, 6.5][P.kind] * Math.max(hi - lo, 0.5 * hi), lo, 0];
             const lit = HZ.l.reduce((x, y) => x + y, 0) / t.length;
-            // (nur in der Mandelbox voll: bei frei stehenden Körpern und im Menger nahm es den Schatten die Form)
-            w[2] = P.kind === 5 ? f0 : f0 + (P.kind === 1 ? 1.5 - f0 : 0.15) * Math.max(0, 1 - 4 * lit);
+            // (in der Mandelbox voll; bei den anderen nur dicht an der Fläche: von außen nahm es den Schatten die Form, aus der Nähe
+            // wurde der Flug auf der Schattenseite sonst fast schwarz)
+            const nah = Math.min(1, Math.max(0, 1.3 - B.dSurf / 0.15));
+            w[2] = P.kind === 5 ? f0 : f0 + (P.kind === 1 ? 1.5 - f0 : 0.15 + (1.0 - f0) * nah) * Math.max(0, 1 - 4 * lit);
         }
         const k = jump ? 1 : 1 - Math.exp(-Math.min(dt || 0.016, 0.1) / 1.2);
         HZ.v = jump ? w : [0, 1, 2].map(i => Math.exp(Math.log(HZ.v[i]) + (Math.log(Math.max(w[i], 1e-12)) - Math.log(HZ.v[i])) * k));
