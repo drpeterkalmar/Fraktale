@@ -383,6 +383,8 @@ void main() {
         o0 = vec4(0.0); o1 = vec4(bg, 0.0); o2 = vec4(0.0, halo, 0.0, 0.0);
         return;
     }
+    // 7.6 Treffer auf dieselbe Abstandsfläche nachrücken: sonst hinge er davon ab, wo der Strahl begann (Kachel-Stufen und Ringe im Schatten)
+    if (u_tag == 1 && i < u_steps) for (int r = 0; r < 3; r++) { float e = 0.5 * u_epsK * pix * t; t += clamp((deQ(qo + rd * t) - e) * u_stepK, -4.0 * e, 4.0 * e); }
     vec3 q = qo + rd * t;
     vec4 trap = g_trap;
     float cone = pix * t;
@@ -411,11 +413,11 @@ void main() {
     float fre = pow(1.0 - nv, 5.0);
     vec3 Ld = keyC * nl * sh + skyC * skyF * ao + backC * back * ao * 0.8;
     if (day) {
-        keyC = vec3(2.90, 2.12, 1.34) * (u_kind == 5 ? 0.62 : u_kind == 3 || u_kind == 4 ? 0.8 : 1.0);
-        skyC = vec3(0.21, 0.27, 0.38) * (u_kind == 3 || u_kind == 4 ? 0.65 : 1.0);
+        keyC = vec3(2.90, 2.12, 1.34) * (u_kind == 5 ? 0.62 : u_kind == 3 || u_kind == 4 ? 0.8 : u_kind == 1 ? 0.88 : 1.0);
+        skyC = vec3(0.21, 0.27, 0.38) * (u_kind == 4 ? 0.38 : u_kind == 3 ? 0.65 : 1.0);
         ao = 0.04 + 0.96 * ao * ao;
         float a2 = ao, fl = max(dot(n, normalize(-0.55 * u_rt + 0.75 * u_up - 0.45 * u_fw)), 0.0);
-        Ld = keyC * nl * sh + skyC * (0.55 + 0.45 * n.y) * ao + vec3(0.26, 0.16, 0.08) * (0.5 - 0.5 * n.y) * a2 + vec3(1.30, 1.06, 0.80) * u_fill * fl * a2;
+        Ld = keyC * nl * sh + skyC * (0.55 + 0.45 * n.y) * ao + vec3(0.26, 0.16, 0.08) * (u_kind == 4 ? 0.45 : 1.0) * (0.5 - 0.5 * n.y) * a2 + vec3(1.30, 1.06, 0.80) * u_fill * fl * a2;
         occT = mix(0.8, 1.0, occT); crev *= 0.15;
     }
     Ld *= occT;
@@ -1121,16 +1123,16 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
     // ---------------- GPU
     let FLOAT = null;
     const T = { mot: null, acc: null, tmp: null, qc: null, h0: null, h1: null };     // Ziele: { w, h, tex: [1 oder 3], fbo }
-    function target(w, h, n) {
+    function target(w, h, n, fmt) {
         const g = gl(), nt = n || 3;
         const tex = [], fbo = g.createFramebuffer();
         g.bindFramebuffer(g.FRAMEBUFFER, fbo);
         for (let i = 0; i < nt; i++) {
             const tx = g.createTexture();
             g.bindTexture(g.TEXTURE_2D, tx);
-            g.texStorage2D(g.TEXTURE_2D, 1, g.RGBA16F, w, h);
-            g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR);
-            g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
+            g.texStorage2D(g.TEXTURE_2D, 1, fmt || g.RGBA16F, w, h);
+            g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, fmt ? g.NEAREST : g.LINEAR);
+            g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, fmt ? g.NEAREST : g.LINEAR);
             g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE);
             g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
             g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0 + i, g.TEXTURE_2D, tx, 0);
@@ -1220,7 +1222,7 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
         return HZ.v;
     }
     // Sonnenstand und Fülllicht je Welt: aus 96 Richtungen die mit dem meisten Streiflicht in den Sehenswürdigkeiten
-    const LICHTW = [[-0.814, 0.343, 0.47, 0.45], [-0.664, 0.343, -0.664, 0.55], [-0.47, 0.343, -0.814, 0.4], [0.732, 0.682, 0, 0.2], [0.907, 0.343, -0.243, 0.1], [0.939, 0.343, 0, 0.15]];
+    const LICHTW = [[-0.814, 0.343, 0.47, 0.45], [-0.664, 0.343, -0.664, 0.55], [-0.47, 0.343, -0.814, 0.4], [0.732, 0.682, 0, 0.2], [0.907, 0.343, -0.243, 0.03], [0.939, 0.343, 0, 0.15]];
     function ready() {
         if (B.ok === false) return false;
         const g = gl();
@@ -1331,7 +1333,7 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
         if (VOR && !(o.still && S.bulbDof > 0)) {
             let ok = false;
             try { ok = R.programReady(...preProg()); } catch (e) { ok = false; }
-            if (ok && !fb.pre) fb.pre = target(Math.ceil(fb.w / 8), Math.ceil(fb.h / 8), 1);
+            if (ok && !fb.pre) fb.pre = target(Math.ceil(fb.w / 8), Math.ceil(fb.h / 8), 1, g.R32F);
             if (ok && fb.pre) {
                 const pv = R.program(...preProg()), pw = Math.ceil(w / 8), ph = Math.ceil(h / 8);
                 pre = fb.pre;
