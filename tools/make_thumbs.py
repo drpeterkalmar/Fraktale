@@ -28,6 +28,7 @@ with sync_playwright() as p:
                 inf = pg.evaluate("() => window.__fraktal.BULB.info()")
                 if inf.get('still', 0) >= inf.get('K', 99): break
                 pg.wait_for_timeout(150)
+            pg.wait_for_timeout(1500)          # Überblendung aus der vorigen Welt abwarten
         elif i == 7:
             pg.wait_for_timeout(4000)
         else:

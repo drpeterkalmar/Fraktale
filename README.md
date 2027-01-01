@@ -192,7 +192,7 @@ Ordner herunterladen, `start_fractal.bat` (Windows) doppelklicken oder `python3 
   Fülllicht steigt, wo keine Sonne hinkommt. „Außen: Schwarz“ bleibt schwarz. `?licht=0` = Darstellung bis 7.5.
 - Kachel-Vorlauf: je 8×8 Pixel tastet ein Strahl den leeren Raum vor (`?vorlauf=0` = aus). Gemessen am Apple M1 (1280×800, volles
   Bewegungsbild): rund 11 % weniger Rechenzeit, Apollonian 16–19 %, Menger innen 15–33 % (`tests/measure_welten.py`).
-- Sehenswürdigkeit „Korridor“ der Mandelbox (0,7 s je Bild, verrauscht) durch „Schlucht“ ersetzt.
+- Sehenswürdigkeit „Korridor“ der Mandelbox (0,7 s je Bild, verrauscht) durch „Hochebene“ ersetzt.
 - Prüfung des Flugs ohne Fenster: `tests/flug_welten.py`.
 
 **Version 7.5.1** – Zufallsstart an einer Sehenswürdigkeit (Peter: „Flug random Startpunkt bei Reload soll immer bei einem Landmark der aktuellen Welt starten“)
