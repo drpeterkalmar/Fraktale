@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""7.6.1 – Sonnenstände einer 3D-Welt nebeneinander rendern (fensterlos). Je Zeile ein ?sonne=-Wert, je Spalte Startansicht und Sehenswürdigkeiten.
-Aufruf: python3 tests/bild_licht.py --welt=6 --out=bogen.jpg "x,y,z,f" "x,y,z,f" … (leer = eingebauter Stand)"""
+"""7.6.1 – Sonnenstände einer 3D-Welt nebeneinander rendern (fensterlos). Je Zeile ein ?sonnerel=-Wert (vorn,rechts,oben,Fülllicht), je Spalte Startansicht und Sehenswürdigkeiten.
+Aufruf: python3 tests/bild_licht.py --welt=6 --out=bogen.jpg "v,r,o,f" "v,r,o,f" … (leer = eingebauter Stand)"""
 import sys, os, io, time, platform, threading, functools, http.server
 from playwright.sync_api import sync_playwright
 from PIL import Image, ImageDraw
@@ -16,7 +16,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(channel='chromium', args=(['--use-angle=metal'] if platform.system() == 'Darwin' else []) + ['--ignore-gpu-blocklist', '--mute-audio'])
     for v in VAR:
         pg = b.new_context(viewport={'width': 640, 'height': 400}).new_page(); pg.set_default_timeout(120000)
-        pg.goto(f'http://127.0.0.1:8493/index.html?nosw&noanim&sonne={v}'); pg.wait_for_function('()=>window.__fraktal&&window.__fraktal.status')
+        pg.goto(f'http://127.0.0.1:8493/index.html?nosw&noanim&sonnerel={v}'); pg.wait_for_function('()=>window.__fraktal&&window.__fraktal.status')
         pg.evaluate("()=>document.body.classList.add('immersive')"); row = []
         sights = [None] + pg.evaluate("(w)=>(window.__fraktal.SIGHTS[w]||[]).map(s=>s.b)", welt)
         for s in sights:

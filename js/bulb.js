@@ -1116,7 +1116,7 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
     // (ein per Tipp gesetzter Fokus gilt, bis sich die Kamera bewegt; danach wieder Auto-Fokus auf die Bildmitte)
     function home() {
         setHome();
-        B.pos = HOME.pos.slice(); B.yaw = HOME.yaw; B.pitch = HOME.pitch; B.anim = null; B.inertia = null; B.limit = false;
+        B.pos = HOME.pos.slice(); B.yaw = HOME.yaw; B.pitch = HOME.pitch; B.anim = null; B.inertia = null; B.limit = false; sunHere();
         ctx.camDirty = true; updateZoom();
     }
     function invalidate() { B.key = ''; }
@@ -1216,12 +1216,12 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
         const ray = (i) => { const h = marchJS(B.pos, V.norm(V.add(cb.fw, V.add(V.mul(cb.rt, HZR[i][0] * tf), V.mul(cb.up, HZR[i][1] * tf)))), P, 0.004, far); HZ.r[i] = h.hit ? h.t : -1;
             // kommt an dieser Stelle Sonne an? (regelt das Fülllicht: Tunnel und Gänge wären sonst dunkel)
             HZ.l[i] = 0;
-            if (h.hit && P.kind !== 5) { const n = nrmAt(h.p), L = V.norm(LICHTW[P.kind].slice(0, 3)); if (V.dot(n, L) > 0.1) HZ.l[i] = marchJS(V.add(h.p, V.mul(n, h.t * 0.012)), L, P, 0.004, 0.8 * far).hit ? 0 : 1; } };
+            if (h.hit && P.kind !== 5) { const n = nrmAt(h.p), L = V.norm(lichtOf(P.kind).slice(0, 3)); if (V.dot(n, L) > 0.1) HZ.l[i] = marchJS(V.add(h.p, V.mul(n, h.t * 0.012)), L, P, 0.004, 0.8 * far).hit ? 0 : 1; } };
         const jump = !HZ.v || sk !== HZ.sk || V.len(V.sub(B.pos, HZ.pos)) > 1.5 * B.dSurf + 1e-12;
         if (jump) for (let i = 0; i < HZR.length; i++) ray(i); else { HZ.i = (HZ.i + 1) % HZR.length; ray(HZ.i); }
         HZ.key = key; HZ.sk = sk; HZ.pos = B.pos.slice();
         const t = HZ.r.filter(x => x > 0).sort((x, y) => x - y);
-        const f0 = LICHTW[P.kind][3];
+        const f0 = lichtOf(P.kind)[3];
         let w = HZ.v ? HZ.v.slice() : [B.dSurf * 4, B.dSurf * 0.7, f0];
         if (t.length > 3) {
             const lo = 0.9 * t[Math.floor(t.length * 0.2)], hi = t[Math.floor((t.length - 1) * 0.8)];
@@ -1239,6 +1239,15 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
     // Sonnenstand und Fülllicht je Welt: aus 96 Richtungen die mit dem meisten Streiflicht in den Sehenswürdigkeiten
     const LICHTW = [[-0.814, 0.343, 0.47, 0.45], [-0.664, 0.343, -0.664, 0.55], [-0.47, 0.343, -0.814, 0.4], [0.732, 0.682, 0, 0.2], [0.907, 0.343, -0.243, 0.03], [0.939, 0.343, 0, 0.15]];
     { const s = (Q.get('sonne') || '').split(',').map(Number); if (s.length === 4 && s.every(Number.isFinite) && Math.hypot(s[0], s[1], s[2]) > 0.1) LICHTW.forEach((_, i) => { LICHTW[i] = s; }); }      // ?sonne=x,y,z,Fülllicht (Abstimmung)
+    // Mandelbulb: ein fester Stand ließ je nach Seite ganze Ansichten im Dunkeln. Die Sonne steht dort beim Anspringen einer Ansicht
+    // schräg vor dem Motiv (vorn, rechts, oben – bezogen auf diese Kamera) und bleibt dann im Raum stehen (Flug, Drehen)
+    const SREL = (() => { const s = (Q.get('sonnerel') || '').split(',').map(Number); return s.length === 4 && s.every(Number.isFinite) ? s : [0.6, -0.65, 0.5, 0.6]; })();
+    const sunHere = () => { B.sunCam = [B.yaw, B.pitch]; HZ.v = null; };
+    function lichtOf(k) {
+        if (k !== 0 || !B.sunCam || Q.get('sonne')) return LICHTW[k];
+        const [y, p] = B.sunCam, cp = Math.cos(p), [a, b, c, f] = SREL;
+        return [-a * cp * Math.sin(y) + b * Math.cos(y), -a * Math.sin(p) + c, -a * cp * Math.cos(y) - b * Math.sin(y), f];
+    }
     function ready() {
         if (B.ok === false) return false;
         const g = gl();
@@ -1276,7 +1285,7 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
         g.uniform1f(L.u_power, B.power);
         if (L.u_kind) g.uniform1i(L.u_kind, kindOf());
         g.uniform1i(L.u_tag, TAG); { const h = haze(); g.uniform2f(L.u_hz, h[0], h[1]); }     // (gleiche Kamera: gemerkter Wert; nach einem Sprung sofort neu)
-        { const s = LICHTW[kindOf()], l = Math.hypot(s[0], s[1], s[2]); g.uniform3f(L.u_sun, s[0] / l, s[1] / l, s[2] / l); g.uniform1f(L.u_fill, HZ.v[2]); }
+        { const s = lichtOf(kindOf()), l = Math.hypot(s[0], s[1], s[2]); g.uniform3f(L.u_sun, s[0] / l, s[1] / l, s[2] / l); g.uniform1f(L.u_fill, HZ.v[2]); }
         g.uniform1f(L.u_boxS, B.boxS);
         // (7.1.8: die scharfe Bewegung rechnet dieselbe Oberfläche wie das Ruhebild – gleiche Iterationen, Epsilon nach Stufe)
         const full = o.still || (o.lv && o.lv.full);
@@ -2377,14 +2386,14 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
         setHome();
         B.pos = c.pos; B.yaw = c.yaw; B.pitch = c.pitch; B.power0 = B.power = c.power; B.boxS = c.boxS; B.julia = c.julia; B.jc = c.jc;
         B.qc = c.qc; B.qc0 = null; B.kp = c.kp; B.ap = c.ap;
-        B.anim = null; B.inertia = null; HZ.v = null; ctx.camDirty = true; invalidate(); updateZoom();
+        B.anim = null; B.inertia = null; sunHere(); ctx.camDirty = true; invalidate(); updateZoom();
         return true;
     }
     // Links bis 6.9 (m=6, x/y = Drehung, z = Abstand): Blick auf den Ursprung aus dieser Richtung
     function applyLegacy(x, y, z) {
         const yaw = x * 3, pitch = Math.max(-1.4, Math.min(1.4, -y * 3)), d = 2.75 / Math.max(0.3, z || 1);
         const fw = basisOf(yaw, pitch).fw;
-        B.pos = V.mul(fw, -d); B.yaw = yaw; B.pitch = pitch; B.anim = null; ctx.camDirty = true; updateZoom();
+        B.pos = V.mul(fw, -d); B.yaw = yaw; B.pitch = pitch; B.anim = null; sunHere(); ctx.camDirty = true; updateZoom();
     }
 
     // ---------------- Screenshot in Kacheln (6.8.1-Kachel-Rendern): gleiche Kamera, Ausschnitt des ganzen Bilds je Kachel
