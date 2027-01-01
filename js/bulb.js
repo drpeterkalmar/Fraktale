@@ -76,6 +76,8 @@ uniform float u_tayR;       // Gültigkeitsradius
 uniform float u_dr1;        // Ableitung nach dem ersten Schritt in P0 (skalar wie die Distanzschätzung)
 uniform int u_kind;         // 7.0 Etappe 7: 0 Mandelbulb, 1 Mandelbox, 2 Menger-Schwamm; 7.1: 3 Quaternionen-Julia, 4 Kaleidoskop-IFS, 5 Apollonian
 uniform float u_boxS;       // Mandelbox: Skalierung
+uniform int u_tag;          // 7.6 Tageslicht: 1 = Sonne fest im Raum, Himmel, Dunst; 0 = Licht bis 7.5 (?licht=0)
+uniform vec2 u_hz;          // 7.6 Dunst: Maß (Entfernung, in der er deutlich wird) und Beginn
 uniform vec4 u_qc;          // 7.1 Quaternionen-Julia: c (4D)
 uniform vec4 u_kp;          // 7.1 Kaleidoskop-IFS: Skalierung, Winkel 1, Winkel 2, –; Apollonian: x = Inversionsstärke
 layout(location = 0) out vec4 o0;
@@ -268,6 +270,40 @@ float ambientOcc(vec3 q, vec3 n, float s, float jit) {
     }
     return clamp(1.0 - 1.15 * o / max(ws, 1e-4), 0.0, 1.0);
 }
+// ---- 7.6 Tageslicht (Peter 01.01.2027: die Welten sollen so gut aussehen wie der beige Endlos-Sturz): die Sonne steht fest im Raum
+// statt an der Kamera – erst dadurch wirken Größe und Tiefe; im Flug wandern die Schatten nicht mehr mit.
+uniform vec3 u_sun;         // Sonnenstand je Welt (gesucht: in den Sehenswürdigkeiten viel Streiflicht, s. LICHTW)
+uniform float u_fill;       // Fülllicht von der Kamera her (enge Räume, in die keine Sonne fällt)
+#define SUN u_sun
+vec3 skyDay(vec3 rd) {
+    if (u_outM == 2) return vec3(0.0);       // nur „Außen: Schwarz“ bleibt schwarz
+    float sd = max(dot(rd, SUN), 0.0);
+    return mix(vec3(0.34, 0.25, 0.18), vec3(0.34, 0.41, 0.50), smoothstep(-0.6, 0.8, rd.y)) + vec3(0.46, 0.31, 0.15) * pow(sd, 4.0) + vec3(0.9, 0.7, 0.4) * pow(sd, 90.0);
+}
+// Schattenstrahl mit wachsenden Schritten: reicht in ~20 Schritten vom Pixel bis über die ganze Szene
+float shadowT(vec3 q, vec3 n, vec3 L, float cone, float jit) {
+    float res = 1.0, s = cone * (3.0 + 2.0 * jit), mx = u_hz.x * 0.8 + u_hz.y;
+    int N = max(u_shN, 12);
+    for (int i = 0; i < 64; i++) {
+        if (i >= N) break;
+        float h = deQ(q + n * cone * 2.0 + L * s);
+        res = min(res, 10.0 * h / s);
+        s += max(h * 0.9, s * 0.17);
+        if (res < 0.01 || s > mx) break;
+    }
+    res = clamp(res, 0.0, 1.0);
+    return res * res * (3.0 - 2.0 * res);
+}
+// Verdeckung über viele Größenordnungen, bezogen auf die Entfernung (nicht auf den Abstand der Kamera: das pumpte im Flug)
+float aoT(vec3 q, vec3 n, float t, float jit) {
+    float o = 0.0, w = 1.0, ws = 0.0, na = float(max(u_aoN, 3));
+    for (int i = 0; i < 8; i++) {
+        if (float(i) >= na) break;
+        float h = t * 0.008 * pow(28.0, (float(i) + 0.5 * jit) / na);
+        o += w * clamp(deQ(q + n * h) / h, 0.0, 1.0); ws += w; w *= 0.85;
+    }
+    return o / ws;
+}
 // Hintergrund (palettenfrei): Verlauf + Sterne; Außen schwarz: schwarz. skyGrad = Verlauf allein (Nebelfarbe)
 vec3 skyGrad(vec3 rd) {
     if (u_outM != 0) return vec3(0.0);
@@ -276,6 +312,7 @@ vec3 skyGrad(vec3 rd) {
     return c + vec3(0.060, 0.035, 0.080) * pow(1.0 - abs(h), 6.0);
 }
 vec3 background(vec3 rd) {
+    if (u_tag == 1) return skyDay(rd);
     if (u_outM != 0) return vec3(0.0);
     vec3 c = skyGrad(rd);
     // Sterne: fest an der Richtung (schwimmen beim Zoomen nicht), klein und spärlich
@@ -333,6 +370,7 @@ void main() {
         // zur umhüllenden Kugel hin weich aus (dahinter gibt es keine Schätzung – sonst stünde dort eine harte Kreiskante)
         float lineD = length(ro - rd * b);
         halo *= 1.0 - smoothstep(0.82 * u_bound, 0.98 * u_bound, lineD);
+        if (u_tag == 1) halo = 0.0;      // am Tag kein Leuchtsaum
     }
     if (!hit && i >= u_steps && t1 > 0.0 && t < t1) {
         // Schritte aufgebraucht (streifender Blick an Strukturen entlang): als ferne, dunstige Fläche statt Loch
@@ -350,12 +388,14 @@ void main() {
     float jit = hash12(floor(pc) + u_seed * 17.31);    // Bildkoordinaten: Kachel = ganzes Bild
     // Licht: Hauptlicht schräg von oben links hinter der Kamera (wandert mit dem Blick – was man ansieht, ist beleuchtet),
     // Himmelslicht von oben, Rückstreulicht gegenüber
-    vec3 L = normalize(-0.55 * u_rt + 0.75 * u_up - 0.35 * u_fw);
+    bool day = u_tag == 1;
+    // (Apollonian ist ein Schaum ohne Himmel: eine feste Sonne erreicht dort nur 4–17 % der Flächen -> Licht weiter vom Betrachter)
+    vec3 L = day && u_kind != 5 ? SUN : normalize(-0.55 * u_rt + 0.75 * u_up - 0.35 * u_fw);
     vec3 B = normalize(0.6 * u_rt - 0.2 * u_up + 0.75 * u_fw);
     vec3 V = -rd;
     float nl = max(dot(n, L), 0.0);
-    float sh = nl > 0.0 && u_shN > 0 ? softShadow(q + n * cone * 2.0, L, sc, jit) : 1.0;
-    float ao = u_aoN > 0 ? ambientOcc(q, n, sc, jit) : 1.0;
+    float sh = nl > 0.0 && u_shN > 0 ? (day && u_kind != 5 ? shadowT(q, n, L, cone, jit) : softShadow(q + n * cone * 2.0, L, sc, jit)) : 1.0;
+    float ao = u_aoN > 0 ? (day ? aoT(q, n, t, jit) : ambientOcc(q, n, sc, jit)) : 1.0;
     // Leuchten in Rissen: viele Schritte bis zum Treffer = Strahl kroch an Strukturen entlang
     float crev = smoothstep(0.25, 0.85, float(i) / float(u_steps));
     float trapO = clamp(sqrt(trap.w), 0.0, 1.5);
@@ -367,6 +407,13 @@ void main() {
     float nh = max(dot(n, H), 0.0), nv = max(dot(n, V), 0.0);
     float fre = pow(1.0 - nv, 5.0);
     vec3 Ld = keyC * nl * sh + skyC * skyF * ao + backC * back * ao * 0.8;
+    if (day) {
+        keyC = vec3(3.30, 2.45, 1.58); skyC = vec3(0.21, 0.27, 0.38);
+        ao = 0.06 + 0.94 * ao * sqrt(ao);
+        float a2 = ao, fl = max(dot(n, normalize(-0.55 * u_rt + 0.75 * u_up - 0.45 * u_fw)), 0.0);
+        Ld = keyC * nl * sh + skyC * (0.55 + 0.45 * n.y) * ao + vec3(0.26, 0.16, 0.08) * (0.5 - 0.5 * n.y) * a2 + vec3(1.30, 1.06, 0.80) * u_fill * fl * a2;
+        occT = mix(0.8, 1.0, occT); crev *= 0.15;
+    }
     Ld *= occT;
     vec3 add = vec3(0.0);
     float mSpec = 0.0, emis = 0.0;
@@ -392,10 +439,12 @@ void main() {
     }
     // Nebel/Atmosphäre: relativ zur Szene (gleich bei jedem Zoom), zum Hintergrund hin
     float fogK = u_fog > 0.0 ? 1.0 - exp(-u_fog * 0.45 * max(t / sc - 1.5, 0.0)) : 0.0;
+    if (day) fogK = 1.0 - exp(-pow(max(t - u_hz.y, 0.0) / u_hz.x * (0.6 + 2.67 * u_fog), 1.35)) ;
+    if (day) fogK *= 0.92;
     float keep = 1.0 - fogK;
     float idx = 1.1 * trapO + 0.35 * clamp(trap.y, 0.0, 2.0) + 0.08 * log2(1.0 + t / sc);
     o0 = vec4(Ld * keep, idx);
-    o1 = vec4(add * keep + skyGrad(rd) * fogK, mSpec * keep);
+    o1 = vec4(add * keep + (day ? skyDay(rd) : skyGrad(rd)) * fogK, mSpec * keep);
     o2 = vec4(emis * keep, 0.0, 1.0, t / sc);     // a: Tiefe relativ zur Szene (7.1.8 Reprojektion; 0 = Hintergrund)
 }`;
 
@@ -403,6 +452,7 @@ void main() {
 // Schattierung aus den drei Marsch-Ausgaben (Farbe der Palette erst hier: Farbzyklus ohne neues Marschieren) und Abschluss
 // (Belichtung, Sättigung, Vignette, Gamma) – gemeinsam für POST, Schattier- und Auflöse-Pass (7.1.8)
 const SHADEF = `
+uniform int u_tag;
 vec3 lin(vec3 c) { return c * c; }
 vec3 keyTint() { return vec3(1.0, 0.9, 0.78); }
 vec3 shadeV(vec4 A, vec4 B, vec4 C) {
@@ -410,6 +460,12 @@ vec3 shadeV(vec4 A, vec4 B, vec4 C) {
     float idx = cov > 1e-4 ? A.a / cov : 0.0;
     vec3 pal = lin(palette(idx * u_density + u_cycle));
     vec3 alb = u_style == 1 ? mix(vec3(0.42, 0.39, 0.35), pal, 0.35) : (u_style == 2 ? pal * 0.10 : (u_style == 3 ? pal * 0.25 : pal * 0.85));
+    // Tageslicht: Palette als gedämpfte Gesteinsfarbe (volle Sättigung wirkte selbstleuchtend)
+    if (u_tag == 1 && u_style < 2) {
+        float l = dot(pal, vec3(0.3, 0.59, 0.11));
+        vec3 tint = pal / max(l, 0.02) * (0.09 + 0.40 * sqrt(l));
+        alb = mix(vec3(0.56, 0.44, 0.31) * (0.72 + 0.5 * sqrt(l)), min(tint, vec3(0.62)), u_style == 1 ? 0.25 : 0.72);
+    }
     vec3 col = alb * A.rgb + B.rgb + pal * keyTint() * B.a + lin(palette(idx * u_density + 0.5 + u_cycle)) * C.r * 1.4
              + lin(palette(0.15 + u_cycle)) * C.g * 0.9;
     return col;
@@ -1047,6 +1103,7 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
             ctx.camDirty = true;
         }
         updateZoom();
+        if (TAG && B.ok) haze(dt);
     }
     function moving() { return !!(B.anim || B.inertia || B.gest); }
     // (ein per Tipp gesetzter Fokus gilt, bis sich die Kamera bewegt; danach wieder Auto-Fokus auf die Bildmitte)
@@ -1091,13 +1148,51 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
     }
     function reset() { T.mot = T.acc = T.tmp = T.qc = T.h0 = T.h1 = null; B.still = null; B.key = ''; FLOAT = null; B.fence = null; H.ok = false; }
     // Kann die neue Darstellung laufen? (Float-Renderziel + Shader übersetzt); sonst Rückfall auf presentBulb (6.x)
+    // 7.6 je Welt ein eigenes Programm mit festem u_kind (?spez=0 = ein gemeinsames): der Übersetzer wirft die fünf anderen Formeln
+    // und außerhalb des Mandelbulbs den Taylor-Anker weg – kleinerer Shader, weniger Register, schneller auf jeder GPU
+    const SPEZ = Q.get('spez') !== '0', TAG = Q.get('licht') !== '0' ? 1 : 0, PFS = {};
+    function prog() {
+        if (!SPEZ) return ['bulb7', BULB_FS];
+        const k = kindOf();
+        if (!PFS[k]) {
+            let s = BULB_FS.replace('uniform int u_kind;', `const int u_kind = ${k};`);
+            if (k !== 0) s = s.replace('uniform int u_tay;', 'const int u_tay = 0;');
+            if (k > 1) s = s.replace('uniform int u_julia;', 'const int u_julia = 0;');
+            PFS[k] = s;
+        }
+        return ['bulb7k' + k, PFS[k]];
+    }
+    // Dunst nach der wirklichen Blicktiefe: 15 Strahlen über das Bild (f64); Beginn nahe dem vorderen Fünftel, Maß nach dem hinteren.
+    // Sprung (Link, Sehenswürdigkeit, Welt): alle sofort; Bewegung: ein Strahl je Bild, ~1,2 s geglättet – kein Pumpen im Flug
+    const HZ = { key: '', v: null, r: [], i: 0, pos: null, sk: '' };
+    const HZR = [[0, 0], [-0.6, 0.3], [0.6, -0.3], [-0.3, -0.6], [0.3, 0.6], [-0.9, -0.2], [0.9, 0.2], [0, 0.85], [0, -0.85], [-0.75, 0.75], [0.75, -0.75], [-0.75, -0.75], [0.75, 0.75], [-0.3, 0.1], [0.3, -0.1]];
+    function haze(dt) {
+        const key = [B.pos[0], B.pos[1], B.pos[2], B.yaw, B.pitch].join(), sk = [kindOf(), B.boxS, B.ap, kindOf() === 4 ? B.kp.join() : '', B.julia, B.power0].join();
+        if (HZ.v && key === HZ.key && sk === HZ.sk) return HZ.v;
+        const P = params(), cb = camBasis(), tf = Math.tan(B.fov / 2), far = [6, 30, 8, 8, 12, 16][P.kind] + (P.kind === 5 ? 0 : V.len(B.pos));
+        const ray = (i) => { const h = marchJS(B.pos, V.norm(V.add(cb.fw, V.add(V.mul(cb.rt, HZR[i][0] * tf), V.mul(cb.up, HZR[i][1] * tf)))), P, 0.004, far); HZ.r[i] = h.hit ? h.t : -1; };
+        const jump = !HZ.v || sk !== HZ.sk || V.len(V.sub(B.pos, HZ.pos)) > 1.5 * B.dSurf + 1e-12;
+        if (jump) for (let i = 0; i < HZR.length; i++) ray(i); else { HZ.i = (HZ.i + 1) % HZR.length; ray(HZ.i); }
+        HZ.key = key; HZ.sk = sk; HZ.pos = B.pos.slice();
+        const t = HZ.r.filter(x => x > 0).sort((x, y) => x - y);
+        let w = HZ.v || [B.dSurf * 4, B.dSurf * 0.7];
+        if (t.length > 3) {
+            const lo = 0.9 * t[Math.floor(t.length * 0.2)], hi = t[Math.floor((t.length - 1) * 0.8)];
+            w = [(P.kind === 0 || P.kind === 5 ? 6.5 : 4.2) * Math.max(hi - lo, 0.5 * hi), lo];
+        }
+        const k = jump ? 1 : 1 - Math.exp(-Math.min(dt || 0.016, 0.1) / 1.2);
+        HZ.v = jump ? w : [0, 1].map(i => Math.exp(Math.log(HZ.v[i]) + (Math.log(Math.max(w[i], 1e-12)) - Math.log(HZ.v[i])) * k));
+        return HZ.v;
+    }
+    // Sonnenstand und Fülllicht je Welt: aus 96 Richtungen die mit dem meisten Streiflicht in den Sehenswürdigkeiten
+    const LICHTW = [[-0.814, 0.343, 0.47, 0.45], [-0.664, 0.343, -0.664, 0.35], [-0.47, 0.343, -0.814, 0.6], [0.732, 0.682, 0, 0.2], [0.907, 0.343, -0.243, 0.2], [0.939, 0.343, 0, 0.15]];
     function ready() {
         if (B.ok === false) return false;
         const g = gl();
         if (FLOAT === null) FLOAT = !!g.getExtension('EXT_color_buffer_float');
         if (!FLOAT || Q.get('bulb') === '0') { B.ok = false; B.why = FLOAT ? 'param' : 'float'; return false; }
         try {
-            if (!R.programReady('bulb7', BULB_FS) || !R.programReady('bulb7post', POST_FS)) return null;
+            if (!R.programReady(...prog()) || !R.programReady('bulb7post', POST_FS)) return null;
         } catch (e) {
             B.ok = false; B.why = 'shader';
             toast(t('shader_fallback'), 4500);
@@ -1126,7 +1221,9 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
         g.uniform3fv(L.u_fw, cb.fw); g.uniform3fv(L.u_rt, cb.rt); g.uniform3fv(L.u_up, cb.up);
         g.uniform1f(L.u_tanF, Math.tan(B.fov / 2));
         g.uniform1f(L.u_power, B.power);
-        g.uniform1i(L.u_kind, kindOf());
+        if (L.u_kind) g.uniform1i(L.u_kind, kindOf());
+        g.uniform1i(L.u_tag, TAG); { const h = HZ.v || haze(); g.uniform2f(L.u_hz, h[0], h[1]); }
+        { const s = LICHTW[kindOf()], l = Math.hypot(s[0], s[1], s[2]); g.uniform3f(L.u_sun, s[0] / l, s[1] / l, s[2] / l); g.uniform1f(L.u_fill, s[3]); }
         g.uniform1f(L.u_boxS, B.boxS);
         // (7.1.8: die scharfe Bewegung rechnet dieselbe Oberfläche wie das Ruhebild – gleiche Iterationen, Epsilon nach Stufe)
         const full = o.still || (o.lv && o.lv.full);
@@ -1194,7 +1291,7 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
     const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
     function lensSample(k) { const a = 2 * Math.PI * halton(k + 1, 3), r = Math.sqrt(halton(k + 1, 2)); return [r * Math.cos(a), r * Math.sin(a)]; }
     function drawMarch(fb, w, h, o, lk, scissor) {
-        const g = gl(), pr = R.program('bulb7', BULB_FS);
+        const g = gl(), pr = R.program(...prog());
         g.useProgram(pr.p);
         g.bindFramebuffer(g.FRAMEBUFFER, fb.fbo);
         g.viewport(0, 0, w, h);
@@ -1221,7 +1318,7 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
         g.uniform1f(L.u_mix, b ? mix : 0);
         g.uniform2f(L.u_res, ow, oh);
         g.uniform4f(L.u_vp, vp ? vp[0] : 0, vp ? vp[1] : 0, vp ? vp[2] : ow, vp ? vp[3] : oh);
-        g.uniform1i(L.u_style, S.bulbStyle);
+        g.uniform1i(L.u_style, S.bulbStyle); g.uniform1i(L.u_tag, TAG);
         g.uniform1f(L.u_density, lk.density);
         g.uniform1f(L.u_expo, 1.3);
         g.uniform1i(L.u_aMode, aMode ? 1 : 0);
@@ -1287,7 +1384,7 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
         g.bindFramebuffer(g.FRAMEBUFFER, out.fbo);
         g.viewport(0, 0, w, h);
         for (let i = 0; i < 3; i++) { g.activeTexture(g.TEXTURE0 + i); g.bindTexture(g.TEXTURE_2D, src.tex[i]); g.uniform1i(L['u_s' + i], i); }
-        g.uniform1i(L.u_style, S.bulbStyle);
+        g.uniform1i(L.u_style, S.bulbStyle); g.uniform1i(L.u_tag, TAG);
         g.uniform1f(L.u_density, lk.density);
         R.setPalette(L, lk);
         g.drawArrays(g.TRIANGLES, 0, 3);
