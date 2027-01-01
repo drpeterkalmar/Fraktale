@@ -285,12 +285,13 @@ vec3 skyDay(vec3 rd) {
 // Schattenstrahl mit wachsenden Schritten: reicht in ~20 Schritten vom Pixel bis über die ganze Szene
 float shadowT(vec3 q, vec3 n, vec3 L, float cone, float jit) {
     float res = 1.0, s = cone * (3.0 + 2.0 * jit), mx = u_hz.x * 0.8 + u_hz.y;
-    int N = max(u_shN, 12);
+    int N = clamp(u_shN, 12, 40);
+    float gr = clamp(pow(max(mx / s, 1.0), 1.0 / float(N)) - 1.0, 0.06, 0.6);      // gleiche Reichweite mit wenigen (Flug) und vielen Schritten (Ruhebild)
     for (int i = 0; i < 64; i++) {
         if (i >= N) break;
         float h = deQ(q + n * cone * 2.0 + L * s);
         res = min(res, 10.0 * h / s);
-        s += max(h * 0.9, s * 0.17);
+        s += max(h * 0.9, s * gr);
         if (res < 0.01 || s > mx) break;
     }
     res = clamp(res, 0.0, 1.0);
@@ -1212,7 +1213,7 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
         let w = HZ.v ? HZ.v.slice() : [B.dSurf * 4, B.dSurf * 0.7, f0];
         if (t.length > 3) {
             const lo = 0.9 * t[Math.floor(t.length * 0.2)], hi = t[Math.floor((t.length - 1) * 0.8)];
-            w = [[11, 5, 7, 8, 10, 6.5][P.kind] * Math.max(hi - lo, 0.5 * hi), lo, 0];
+            w = [[11, 8, 7, 8, 10, 6.5][P.kind] * Math.max(hi - lo, 0.5 * hi), lo, 0];
             const lit = HZ.l.reduce((x, y) => x + y, 0) / t.length;
             // (nur in der Mandelbox voll: bei frei stehenden Körpern und im Menger nahm es den Schatten die Form)
             w[2] = P.kind === 5 ? f0 : f0 + (P.kind === 1 ? 1.5 - f0 : 0.15) * Math.max(0, 1 - 4 * lit);
