@@ -1153,14 +1153,14 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
         T[name] = target(w, h, n);
         return T[name];
     }
-    function reset() { T.mot = T.acc = T.tmp = T.qc = T.h0 = T.h1 = null; B.still = null; B.key = ''; FLOAT = null; B.fence = null; H.ok = false; }
+    function reset() { T.mot = T.acc = T.tmp = T.qc = T.h0 = T.h1 = null; B.still = null; B.key = ''; FLOAT = null; B.fence = null; H.ok = false; WARM.k = 0; }
     // Kann die neue Darstellung laufen? (Float-Renderziel + Shader übersetzt); sonst Rückfall auf presentBulb (6.x)
     // 7.6 je Welt ein eigenes Programm mit festem u_kind (?spez=0 = ein gemeinsames): der Übersetzer wirft die fünf anderen Formeln
     // und außerhalb des Mandelbulbs den Taylor-Anker weg – kleinerer Shader, weniger Register, schneller auf jeder GPU
     const SPEZ = Q.get('spez') !== '0', TAG = Q.get('licht') !== '0' ? 1 : 0, PFS = {};
-    function prog() {
+    const prog = () => progOf(kindOf());
+    function progOf(k) {
         if (!SPEZ) return ['bulb7', BULB_FS];
-        const k = kindOf();
         if (!PFS[k]) {
             let s = BULB_FS.replace('uniform int u_kind;', `const int u_kind = ${k};`);
             if (k !== 0) s = s.replace('uniform int u_tay;', 'const int u_tay = 0;');
@@ -1168,6 +1168,18 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
             PFS[k] = s;
         }
         return ['bulb7k' + k, PFS[k]];
+    }
+    // Die Programme der übrigen Welten nacheinander im Stillstand vorbereiten (nie im Flug, nie zwei zugleich, nur mit paralleler
+    // Übersetzung): der Wechsel in die nächste 3D-Welt zeigte sonst erst nach Sekunden das fertige Bild
+    const WARM = { k: 0, timer: 0 };
+    function warmNext() {
+        if (!SPEZ || !R.parallelCompile || R.noWarm || WARM.k > 5 || WARM.timer) return;
+        WARM.timer = setTimeout(() => {
+            WARM.timer = 0;
+            if (R.lost || document.hidden || !B.still || !B.still.done || (ctx.FLY && ctx.FLY.on)) return;     // (das nächste fertige Ruhebild setzt fort)
+            try { if (R.programReady(...progOf(WARM.k))) WARM.k++; } catch (e) { WARM.k++; }
+            warmNext();
+        }, 250);
     }
     // 7.6 Vorlauf (?vorlauf=0 = aus): ein Strahl je 8×8-Kachel tastet sich als Kegel voran, der alle Strahlen der Kachel einschließt,
     // und hält, bevor eine Fläche den Kegel berühren kann. Die Pixel starten dort statt an der Kamera – gleiches Bild, weniger Schritte
@@ -1693,6 +1705,7 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
         const rd = ready();
         if (rd !== true) {
             // Rückfall (6.x) bzw. solange die Shader übersetzt werden
+            B.info = {}; B.key = '';          // (Zähler der vorigen Welt gilt hier nicht)
             const lc = legacyCam();
             R.presentBulb({ cx: HP.fromNumber(lc.rot[0]), cy: HP.fromNumber(lc.rot[1]), zoom: lc.zoom }, look());
             return;
@@ -1790,7 +1803,7 @@ root.FKBulb = { BULB_FS, POST_FS, SHADE_FS, RESOLVE_FS, deJS, marchJS, anchorJS,
                 st.row = 0; st.k++;
                 // Zahl der Durchgänge nach der Dauer des ersten: fertig nach ≈ 2 s auf jedem Gerät (höchstens K der Stufe, mind. 3)
                 if (st.k === 1 && !KFIX) { st.t1 = now - st.t0; st.K = Math.max(6, Math.min(st.K, Math.round(2500 / Math.max(1, st.t1)))); }
-                if (st.k >= st.K) { st.done = true; st.tDone = now; }
+                if (st.k >= st.K) { st.done = true; st.tDone = now; warmNext(); }
             }
             B.info = { scale: 1, w: cw, h: ch, still: st.k, K: st.K, rows: B.rows };
         }

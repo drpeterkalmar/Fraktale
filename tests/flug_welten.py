@@ -32,9 +32,9 @@ with sync_playwright() as p:
         pg.evaluate("()=>window.__fraktal.startFly()"); t = time.time(); L = []; n = 0
         while time.time() - t < secs:
             im = grab(pg); L.append(lum(im))
-            if n % 8 == 4: im.save(f'{out}/flug_{f}_{n:02d}.png')
+            if n % 4 == 2: im.save(f'{out}/flug_{f}_{n:02d}.png')
             n += 1; time.sleep(0.25)
-        st = pg.evaluate("()=>{const s=window.__fraktal.BULB.flyStat()||{};return{pen:s.pen,nan:s.nan,stuck:s.stuckMax,fly:window.__fraktal.FLY.on,zoom:window.__fraktal.BULB.info().zoom}}")
+        st = pg.evaluate("()=>{const s=window.__fraktal.BULB.flyStat()||{};return{pen:s.pen,nan:s.nan,stuck:s.stuckMax,fly:window.__fraktal.FLY.on,zoom:window.__fraktal.BULB.info().zoom,d:window.__fraktal.BULB.B.dSurf,min:window.__fraktal.BULB.minDist(),fuell:(window.__fraktal.BULB.hazeInfo().v||[])[2]}}")
         pg.evaluate("()=>window.__fraktal.stopFly()"); time.sleep(0.1); a = lum(grab(pg)); r = lum(ruhe(pg))
         print(f, 'Bilder', n, 'Helligkeit', f'{min(L):.0f}-{max(L):.0f}', 'größter Sprung', round(max(abs(x - y) for x, y in zip(L, L[1:])), 1), 'Flug->Ruhe', round(r - a, 1), json.dumps(st), flush=True)
     print('FERTIG Fehler', er[:3], flush=True); b.close()
